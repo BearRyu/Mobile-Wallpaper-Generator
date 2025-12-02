@@ -1,5 +1,5 @@
 {
-  "name": "WallPaper AI",
+  "name": "배경화면 생성 AI",
   "description": "AI-powered mobile wallpaper generator creating 9:16 vertical images based on mood descriptions.",
   "requestFramePermissions": []
 }

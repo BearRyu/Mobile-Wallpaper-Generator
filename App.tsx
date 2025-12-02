@@ -135,7 +135,7 @@ const App: React.FC = () => {
       <header className="p-6 pt-8 pb-4 bg-slate-950/80 backdrop-blur-md sticky top-0 z-10 border-b border-white/5 flex justify-between items-center">
         <div>
           <h1 className="text-2xl font-bold bg-gradient-to-r from-indigo-400 to-purple-400 bg-clip-text text-transparent flex items-center gap-2">
-            <SparklesIcon /> WallPaper AI
+            <SparklesIcon /> 배경화면 생성 AI
           </h1>
           <p className="text-slate-400 text-sm mt-1">나만의 감성 배경화면 만들기</p>
         </div>
