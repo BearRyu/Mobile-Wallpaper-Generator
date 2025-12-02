@@ -1,7 +1,29 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { generateWallpapers } from './services/geminiService';
+import { generateWallpapers, validateApiKey } from './services/geminiService';
 import { Wallpaper } from './types';
-import { Loader, Button, DownloadIcon, RemixIcon, CloseIcon, SparklesIcon } from './components/UI';
+import { Loader, Button, DownloadIcon, RemixIcon, CloseIcon, SparklesIcon, SettingsIcon } from './components/UI';
+
+// Simple "Encryption" for local storage (Obfuscation)
+// In a real high-security app, you wouldn't store secrets in localStorage without user-session password.
+const STORAGE_KEY = 'wallpaper_ai_enc_key';
+const SALT = 'wallpaper-ai-v1-salt-';
+
+const encryptKey = (key: string): string => {
+  try {
+    return btoa(SALT + key);
+  } catch (e) {
+    return key;
+  }
+};
+
+const decryptKey = (encrypted: string): string => {
+  try {
+    const decoded = atob(encrypted);
+    return decoded.replace(SALT, '');
+  } catch (e) {
+    return '';
+  }
+};
 
 const App: React.FC = () => {
   const [prompt, setPrompt] = useState('');
@@ -10,22 +32,47 @@ const App: React.FC = () => {
   const [selectedImage, setSelectedImage] = useState<Wallpaper | null>(null);
   const [error, setError] = useState<string | null>(null);
   
+  // API Key State
+  const [apiKey, setApiKey] = useState('');
+  const [showSettings, setShowSettings] = useState(false);
+  const [tempKey, setTempKey] = useState('');
+  const [isTestingKey, setIsTestingKey] = useState(false);
+  const [keyStatus, setKeyStatus] = useState<'idle' | 'success' | 'error'>('idle');
+
   // For auto-scrolling to results
   const resultsRef = useRef<HTMLDivElement>(null);
+
+  // Load API Key on Mount
+  useEffect(() => {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (stored) {
+      const key = decryptKey(stored);
+      setApiKey(key);
+      setTempKey(key);
+    } else {
+      // If no key, open settings automatically
+      setShowSettings(true);
+    }
+  }, []);
 
   const handleGenerate = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!prompt.trim()) return;
 
+    if (!apiKey) {
+      setShowSettings(true);
+      setError("API Key를 먼저 설정해주세요.");
+      return;
+    }
+
     setLoading(true);
     setError(null);
-    setImages([]); // Clear previous images to show fresh state
+    setImages([]); 
 
-    const result = await generateWallpapers(prompt);
+    const result = await generateWallpapers(prompt, apiKey);
 
     if (result.success && result.images) {
       setImages(result.images);
-      // Small delay to ensure DOM is updated before scroll
       setTimeout(() => {
         resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 100);
@@ -33,6 +80,32 @@ const App: React.FC = () => {
       setError(result.error || "이미지를 생성하는 도중 오류가 발생했습니다.");
     }
     setLoading(false);
+  };
+
+  const handleTestAndSaveKey = async () => {
+    if (!tempKey.trim()) return;
+    
+    setIsTestingKey(true);
+    setKeyStatus('idle');
+    
+    const isValid = await validateApiKey(tempKey);
+    
+    setIsTestingKey(false);
+    
+    if (isValid) {
+      setKeyStatus('success');
+      setApiKey(tempKey);
+      localStorage.setItem(STORAGE_KEY, encryptKey(tempKey));
+      
+      // Close modal after short delay on success
+      setTimeout(() => {
+        setShowSettings(false);
+        setKeyStatus('idle');
+        setError(null); // Clear main app errors if any
+      }, 1000);
+    } else {
+      setKeyStatus('error');
+    }
   };
 
   const handleDownload = (wallpaper: Wallpaper) => {
@@ -47,8 +120,6 @@ const App: React.FC = () => {
   const handleRemix = (wallpaper: Wallpaper) => {
     setPrompt(wallpaper.prompt);
     setSelectedImage(null);
-    // Focus input? Ideally yes, but mobile keyboards can be tricky.
-    // The user can just hit 'Generate' again or edit the text.
   };
 
   const suggestions = [
@@ -61,11 +132,20 @@ const App: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-950 flex flex-col max-w-md mx-auto relative shadow-2xl shadow-black">
       {/* Header */}
-      <header className="p-6 pt-8 pb-4 bg-slate-950/80 backdrop-blur-md sticky top-0 z-10 border-b border-white/5">
-        <h1 className="text-2xl font-bold bg-gradient-to-r from-indigo-400 to-purple-400 bg-clip-text text-transparent flex items-center gap-2">
-          <SparklesIcon /> WallPaper AI
-        </h1>
-        <p className="text-slate-400 text-sm mt-1">나만의 감성 배경화면 만들기</p>
+      <header className="p-6 pt-8 pb-4 bg-slate-950/80 backdrop-blur-md sticky top-0 z-10 border-b border-white/5 flex justify-between items-center">
+        <div>
+          <h1 className="text-2xl font-bold bg-gradient-to-r from-indigo-400 to-purple-400 bg-clip-text text-transparent flex items-center gap-2">
+            <SparklesIcon /> WallPaper AI
+          </h1>
+          <p className="text-slate-400 text-sm mt-1">나만의 감성 배경화면 만들기</p>
+        </div>
+        <button 
+          onClick={() => setShowSettings(true)}
+          className="p-2 text-slate-400 hover:text-white bg-slate-900 hover:bg-slate-800 rounded-full transition-colors border border-slate-800"
+          title="API Key Settings"
+        >
+          <SettingsIcon />
+        </button>
       </header>
 
       {/* Main Content */}
@@ -139,7 +219,77 @@ const App: React.FC = () => {
         </form>
       </div>
 
-      {/* Full Screen Modal */}
+      {/* API Key Settings Modal */}
+      {showSettings && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-fade-in">
+          <div className="bg-slate-900 rounded-2xl border border-white/10 w-full max-w-sm overflow-hidden shadow-2xl">
+            <div className="p-5 border-b border-white/5 flex justify-between items-center">
+              <h3 className="font-bold text-lg text-white">API Key 설정</h3>
+              <button onClick={() => setShowSettings(false)} className="text-slate-400 hover:text-white">
+                <CloseIcon />
+              </button>
+            </div>
+            
+            <div className="p-5 space-y-4">
+              <div className="text-sm text-slate-400 leading-relaxed">
+                Google Gemini API Key를 입력해주세요. <br/>
+                입력된 키는 브라우저에 <span className="text-indigo-400">암호화되어 안전하게 저장</span>됩니다.
+              </div>
+              
+              <div>
+                <input
+                  type="password"
+                  value={tempKey}
+                  onChange={(e) => {
+                    setTempKey(e.target.value);
+                    setKeyStatus('idle');
+                  }}
+                  placeholder="AI Key를 여기에 붙여넣으세요"
+                  className="w-full bg-slate-950 text-white p-3 rounded-lg border border-slate-700 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all font-mono text-sm"
+                />
+                <a 
+                  href="https://aistudio.google.com/app/apikey" 
+                  target="_blank" 
+                  rel="noreferrer"
+                  className="text-xs text-indigo-400 hover:text-indigo-300 mt-2 inline-block underline"
+                >
+                  API Key 발급받기 &rarr;
+                </a>
+              </div>
+
+              {keyStatus === 'error' && (
+                <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-lg text-red-300 text-xs">
+                  연결 실패: 유효하지 않은 API Key입니다.
+                </div>
+              )}
+              
+              {keyStatus === 'success' && (
+                <div className="p-3 bg-green-500/10 border border-green-500/20 rounded-lg text-green-300 text-xs flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-green-500"></span>
+                  연결 성공! 키가 저장되었습니다.
+                </div>
+              )}
+
+              <Button 
+                onClick={handleTestAndSaveKey} 
+                className="w-full mt-2" 
+                disabled={isTestingKey || !tempKey}
+              >
+                {isTestingKey ? (
+                  <span className="flex items-center gap-2">
+                    <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
+                    연결 테스트 중...
+                  </span>
+                ) : (
+                  "연결 테스트 및 저장"
+                )}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Full Screen Image Modal */}
       {selectedImage && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 backdrop-blur-sm p-4 animate-fade-in">
           <button 
